@@ -2,8 +2,9 @@
 // Segments guest list applicants per event into folders (Inbox, VIP Comp, VIP Paid / Pending,
 // GA Future Events / GA Tickets, Removed) and triggers approval / purchase-link emails via berry-api.
 import { useState, useEffect, useCallback } from 'react';
+import type { CSSProperties } from 'react';
 import * as XLSX from 'xlsx';
-import { UserCheck, Download, RefreshCw, Instagram, Linkedin, Link as LinkIcon } from 'lucide-react';
+import { UserCheck, Download, RefreshCw, Instagram, Linkedin, Link as LinkIcon, Search } from 'lucide-react';
 import { API_URL } from '../constants';
 
 interface GuestApprovalsViewProps {
@@ -106,6 +107,24 @@ const TICKET_SEGMENTS = ['vip_paid', 'ga_ticket'];
 // Segments that email the guest: these always open the confirmation preview first
 const EMAIL_SEGMENTS = ['vip_comp', 'vip_paid', 'ga_ticket'];
 
+// Shared cell styling. Name uses position:sticky, so its background must stay opaque
+// to cover the columns sliding underneath it.
+const headCell: CSSProperties = {
+  textAlign: 'left',
+  padding: '12px 16px',
+  color: '#888',
+  fontSize: 13,
+  background: '#0a0a0a',
+  borderBottom: '1px solid #1a1a1a',
+  whiteSpace: 'nowrap',
+};
+
+const bodyCell: CSSProperties = {
+  padding: '12px 16px',
+  whiteSpace: 'nowrap',
+  borderBottom: '1px solid #111',
+};
+
 const mapGuest = (g: Record<string, unknown>): ApprovalGuest => ({
   id: String(g.id),
   name: (g.name as string) || '',
@@ -135,6 +154,7 @@ export function GuestApprovalsView({ onToast, token, fixedGender }: GuestApprova
   const [preview, setPreview] = useState<EmailPreview | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [sending, setSending] = useState(false);
+  const [search, setSearch] = useState('');
 
   const getHeaders = useCallback((contentType?: string) => {
     const headers: HeadersInit = {};
@@ -252,6 +272,16 @@ export function GuestApprovalsView({ onToast, token, fixedGender }: GuestApprova
       document.removeEventListener('visibilitychange', refreshWhenVisible);
     };
   }, [refresh]);
+
+  // Find a specific person fast instead of scrolling through hundreds of rows
+  const query = search.trim().toLowerCase();
+  const visibleGuests = query
+    ? guests.filter((g) =>
+        [g.name, g.instagram, g.email, g.invitedBy, g.city]
+          .filter(Boolean)
+          .some((field) => String(field).toLowerCase().includes(query))
+      )
+    : guests;
 
   // Step 1: never send blind. Segments that email open a preview the client confirms.
   const requestSegment = async (guest: ApprovalGuest, segment: string) => {
@@ -397,11 +427,11 @@ export function GuestApprovalsView({ onToast, token, fixedGender }: GuestApprova
 
   // Export the currently displayed folder + tab rows to XLSX (for Google Sheets / texting services)
   const exportXlsx = () => {
-    if (guests.length === 0) {
+    if (visibleGuests.length === 0) {
       onToast('No guests in this folder to export', 'error');
       return;
     }
-    const rows = guests.map((g) => ({
+    const rows = visibleGuests.map((g) => ({
       'Name': g.name,
       'Email': g.email,
       'Phone': g.phone || '',
@@ -485,6 +515,27 @@ export function GuestApprovalsView({ onToast, token, fixedGender }: GuestApprova
           />
         </div>
 
+        {/* Jump straight to someone you recognise instead of scrolling hundreds of rows */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, background: '#111', border: '1px solid #262626', borderRadius: 8, padding: '0 12px', minWidth: 240, flex: '1 1 240px' }}>
+          <Search size={14} color="#666" />
+          <input
+            type="text"
+            placeholder="Search name, IG, email..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            style={{ background: 'transparent', border: 'none', outline: 'none', color: '#fff', padding: '10px 0', fontSize: 13, flex: 1 }}
+          />
+          {search && (
+            <button
+              onClick={() => setSearch('')}
+              style={{ background: 'transparent', border: 'none', color: '#666', cursor: 'pointer', fontSize: 18, lineHeight: 1, padding: 0 }}
+              title="Clear search"
+            >
+              &times;
+            </button>
+          )}
+        </div>
+
         <button
           onClick={() => refresh()}
           style={{ background: '#1a1a1a', border: '1px solid #333', color: '#888', padding: '10px 14px', borderRadius: 8, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6, fontSize: 13 }}
@@ -509,7 +560,7 @@ export function GuestApprovalsView({ onToast, token, fixedGender }: GuestApprova
             gap: 6,
           }}
         >
-          <Download size={14} /> Export XLSX ({guests.length})
+          <Download size={14} /> Export XLSX ({visibleGuests.length})
         </button>
       </div>
 
@@ -539,30 +590,35 @@ export function GuestApprovalsView({ onToast, token, fixedGender }: GuestApprova
         })}
       </div>
 
-      {/* Guests table */}
+      {/* Guests table.
+          Column order and stickiness are deliberate: the client works through 400+ rows
+          approving people he recognises, so Name + Actions must be reachable without any
+          horizontal scrolling, and Name stays pinned while he scrolls to the extra data. */}
       <div style={{ background: '#0a0a0a', border: '1px solid #1a1a1a', borderRadius: 12, overflow: 'hidden' }}>
-        <div style={{ overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 1100 }}>
+        <div style={{ overflow: 'auto', maxHeight: 'calc(100vh - 340px)' }}>
+          <table style={{ width: 'max-content', minWidth: '100%', borderCollapse: 'separate', borderSpacing: 0 }}>
             <thead>
-              <tr style={{ borderBottom: '1px solid #1a1a1a' }}>
-                <th style={{ textAlign: 'left', padding: '12px 16px', color: '#888', fontSize: 13 }}>Name</th>
-                <th style={{ textAlign: 'left', padding: '12px 16px', color: '#888', fontSize: 13 }}>Instagram</th>
-                <th style={{ textAlign: 'left', padding: '12px 16px', color: '#888', fontSize: 13 }}>LinkedIn</th>
-                <th style={{ textAlign: 'left', padding: '12px 16px', color: '#888', fontSize: 13 }}>City</th>
-                <th style={{ textAlign: 'left', padding: '12px 16px', color: '#888', fontSize: 13 }}>Invited By</th>
-                <th style={{ textAlign: 'left', padding: '12px 16px', color: '#888', fontSize: 13 }}>Email</th>
-                <th style={{ textAlign: 'left', padding: '12px 16px', color: '#888', fontSize: 13 }}>Phone</th>
-                <th style={{ textAlign: 'left', padding: '12px 16px', color: '#888', fontSize: 13 }}>Applied</th>
-                <th style={{ textAlign: 'left', padding: '12px 16px', color: '#888', fontSize: 13 }}>Segment</th>
-                <th style={{ textAlign: 'left', padding: '12px 16px', color: '#888', fontSize: 13 }}>Email</th>
-                <th style={{ textAlign: 'left', padding: '12px 16px', color: '#888', fontSize: 13 }}>Actions</th>
+              <tr>
+                <th style={{ ...headCell, position: 'sticky', top: 0, left: 0, zIndex: 4, minWidth: 170, maxWidth: 220 }}>Name</th>
+                <th style={{ ...headCell, position: 'sticky', top: 0, zIndex: 3, maxWidth: 200 }}>Instagram</th>
+                <th style={{ ...headCell, position: 'sticky', top: 0, zIndex: 3 }}>Actions</th>
+                <th style={{ ...headCell, position: 'sticky', top: 0, zIndex: 3 }}>LinkedIn</th>
+                <th style={{ ...headCell, position: 'sticky', top: 0, zIndex: 3 }}>City</th>
+                <th style={{ ...headCell, position: 'sticky', top: 0, zIndex: 3 }}>Invited By</th>
+                <th style={{ ...headCell, position: 'sticky', top: 0, zIndex: 3 }}>Email</th>
+                <th style={{ ...headCell, position: 'sticky', top: 0, zIndex: 3 }}>Phone</th>
+                <th style={{ ...headCell, position: 'sticky', top: 0, zIndex: 3 }}>Applied</th>
+                <th style={{ ...headCell, position: 'sticky', top: 0, zIndex: 3 }}>Segment</th>
+                <th style={{ ...headCell, position: 'sticky', top: 0, zIndex: 3 }}>Email sent</th>
               </tr>
             </thead>
             <tbody>
-              {guests.map((guest, idx) => (
-                <tr key={guest.id} style={{ borderBottom: '1px solid #111', animation: `fadeIn 0.2s ease ${idx * 0.02}s both`, opacity: actionInProgress === guest.id ? 0.5 : 1 }}>
-                  <td style={{ padding: '12px 16px', whiteSpace: 'nowrap' }}>{guest.name}</td>
-                  <td style={{ padding: '12px 16px', whiteSpace: 'nowrap' }}>
+              {visibleGuests.map((guest, idx) => (
+                <tr key={guest.id} style={{ animation: `fadeIn 0.2s ease ${Math.min(idx, 20) * 0.02}s both`, opacity: actionInProgress === guest.id ? 0.5 : 1 }}>
+                  <td style={{ ...bodyCell, position: 'sticky', left: 0, zIndex: 2, background: '#0a0a0a', color: '#fff', fontWeight: 500, minWidth: 170, maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis' }} title={guest.name}>
+                    {guest.name}
+                  </td>
+                  <td style={{ ...bodyCell, maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis' }}>
                     {guest.instagram ? (
                       <a
                         href={`https://instagram.com/${guest.instagram.replace('@', '')}`}
@@ -576,45 +632,7 @@ export function GuestApprovalsView({ onToast, token, fixedGender }: GuestApprova
                       <span style={{ color: '#444', fontSize: 13 }}>-</span>
                     )}
                   </td>
-                  <td style={{ padding: '12px 16px', whiteSpace: 'nowrap' }}>
-                    {guest.linkedin ? (
-                      <a
-                        href={linkedinHref(guest.linkedin)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        style={{ color: '#3b82f6', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13 }}
-                      >
-                        <Linkedin size={13} /> Profile
-                      </a>
-                    ) : (
-                      <span style={{ color: '#444', fontSize: 13 }}>-</span>
-                    )}
-                  </td>
-                  <td style={{ padding: '12px 16px', color: '#888', fontSize: 13, whiteSpace: 'nowrap' }}>{guest.city || '-'}</td>
-                  <td style={{ padding: '12px 16px', color: '#888', fontSize: 13, whiteSpace: 'nowrap' }}>{guest.invitedBy || '-'}</td>
-                  <td style={{ padding: '12px 16px', color: '#888', fontSize: 13 }}>{guest.email}</td>
-                  <td style={{ padding: '12px 16px', color: '#888', fontSize: 13, whiteSpace: 'nowrap' }}>{guest.phone || '-'}</td>
-                  <td style={{ padding: '12px 16px', color: '#666', fontSize: 13, whiteSpace: 'nowrap' }}>{formatDate(guest.createdAt)}</td>
-                  <td style={{ padding: '12px 16px', whiteSpace: 'nowrap' }}>
-                    <span style={{
-                      background: `${guest.segment ? (SEGMENT_COLORS[guest.segment] || '#888') : '#888'}20`,
-                      color: guest.segment ? (SEGMENT_COLORS[guest.segment] || '#888') : '#888',
-                      padding: '4px 10px',
-                      borderRadius: 4,
-                      fontSize: 12,
-                      fontWeight: 500,
-                    }}>
-                      {guest.segment ? (SEGMENT_LABELS[guest.segment] || guest.segment) : guest.status.charAt(0).toUpperCase() + guest.status.slice(1)}
-                    </span>
-                  </td>
-                  <td style={{ padding: '12px 16px', whiteSpace: 'nowrap' }}>
-                    {guest.emailSent ? (
-                      <span style={{ color: '#22c55e', fontSize: 13 }}>✓ Sent</span>
-                    ) : (
-                      <span style={{ color: '#666', fontSize: 13 }}>○ Not sent</span>
-                    )}
-                  </td>
-                  <td style={{ padding: '12px 16px', whiteSpace: 'nowrap' }}>
+                  <td style={bodyCell}>
                     <div style={{ display: 'flex', gap: 6 }}>
                       {ACTIONS[gender].map((action) => (
                         <button
@@ -635,14 +653,53 @@ export function GuestApprovalsView({ onToast, token, fixedGender }: GuestApprova
                             fontSize: 11,
                             fontWeight: 600,
                             cursor: actionInProgress === guest.id ? 'default' : 'pointer',
-                            opacity: guest.segment === action.segment ? 0.35 : 1,
+                            opacity: guest.segment === action.segment && !(EMAIL_SEGMENTS.includes(action.segment) && !guest.emailSent) ? 0.35 : 1,
                             letterSpacing: '0.3px',
+                            whiteSpace: 'nowrap',
                           }}
                         >
                           {action.label}
                         </button>
                       ))}
                     </div>
+                  </td>
+                  <td style={bodyCell}>
+                    {guest.linkedin ? (
+                      <a
+                        href={linkedinHref(guest.linkedin)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{ color: '#3b82f6', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13 }}
+                      >
+                        <Linkedin size={13} /> Profile
+                      </a>
+                    ) : (
+                      <span style={{ color: '#444', fontSize: 13 }}>-</span>
+                    )}
+                  </td>
+                  <td style={{ ...bodyCell, color: '#888', fontSize: 13 }}>{guest.city || '-'}</td>
+                  <td style={{ ...bodyCell, color: '#888', fontSize: 13 }}>{guest.invitedBy || '-'}</td>
+                  <td style={{ ...bodyCell, color: '#888', fontSize: 13 }}>{guest.email}</td>
+                  <td style={{ ...bodyCell, color: '#888', fontSize: 13 }}>{guest.phone || '-'}</td>
+                  <td style={{ ...bodyCell, color: '#666', fontSize: 13 }}>{formatDate(guest.createdAt)}</td>
+                  <td style={bodyCell}>
+                    <span style={{
+                      background: `${guest.segment ? (SEGMENT_COLORS[guest.segment] || '#888') : '#888'}20`,
+                      color: guest.segment ? (SEGMENT_COLORS[guest.segment] || '#888') : '#888',
+                      padding: '4px 10px',
+                      borderRadius: 4,
+                      fontSize: 12,
+                      fontWeight: 500,
+                    }}>
+                      {guest.segment ? (SEGMENT_LABELS[guest.segment] || guest.segment) : guest.status.charAt(0).toUpperCase() + guest.status.slice(1)}
+                    </span>
+                  </td>
+                  <td style={bodyCell}>
+                    {guest.emailSent ? (
+                      <span style={{ color: '#22c55e', fontSize: 13 }}>&#10003; Sent</span>
+                    ) : (
+                      <span style={{ color: '#666', fontSize: 13 }}>&#9675; Not sent</span>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -651,16 +708,22 @@ export function GuestApprovalsView({ onToast, token, fixedGender }: GuestApprova
         </div>
 
         {/* Empty state */}
-        {guests.length === 0 && (
+        {visibleGuests.length === 0 && (
           <div style={{ padding: 60, textAlign: 'center' }}>
             <div style={{ color: '#333', marginBottom: 12, display: 'flex', justifyContent: 'center' }}>
               <UserCheck size={48} />
             </div>
             <div style={{ color: '#666', fontSize: 15 }}>
-              {folder === 'none' ? 'Inbox is empty for this tab' : `No guests in ${FOLDERS[gender].find((f) => f.key === folder)?.label || 'this folder'}`}
+              {query
+                ? `No one matches "${search}" in this folder`
+                : folder === 'none'
+                  ? 'Inbox is empty for this tab'
+                  : `No guests in ${FOLDERS[gender].find((f) => f.key === folder)?.label || 'this folder'}`}
             </div>
             <div style={{ color: '#444', fontSize: 13, marginTop: 8 }}>
-              {gender === 'male' ? 'Male' : 'Female'} applicants for the selected event will appear here
+              {query
+                ? 'Try another name, IG handle or email'
+                : `${gender === 'male' ? 'Male' : 'Female'} applicants for the selected event will appear here`}
             </div>
           </div>
         )}
