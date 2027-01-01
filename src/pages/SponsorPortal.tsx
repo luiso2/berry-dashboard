@@ -385,7 +385,7 @@ function SponsorPortal() {
         color: '#666',
         fontSize: 13
       }}>
-        <p>Powered by <a href="https://merktop.com" target="_blank" rel="noopener noreferrer" style={{ color: '#d4af37', textDecoration: 'none', fontWeight: 600 }}>Merktop</a></p>
+        <p>Powered by <a href="https://merktopai.com" target="_blank" rel="noopener noreferrer" style={{ color: '#d4af37', textDecoration: 'none', fontWeight: 600 }}>Merktop AI</a></p>
         <p style={{ marginTop: 8, fontSize: 12 }}>
           Questions about your sponsorship? Contact us at sponsors@berryblyproductions.com
         </p>
